@@ -1,0 +1,12 @@
+## Interface: 120001, 120005
+## Title: Meter Tweaks
+## Notes: Better Blizzard Damage Meter.
+## Author: fae
+## Version: 1.1
+## Category: fae Utilities
+## SavedVariables: MeterTweaksDB
+## X-Wago-ID: 56ndLmG9
+## X-Curse-Project-ID: 1532447
+
+embeds.xml
+Core.lua
