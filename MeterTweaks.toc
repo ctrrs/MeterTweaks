@@ -4,6 +4,7 @@
 ## Author: fae
 ## Version: 1.1
 ## Category: fae Utilities
+## IconTexture: Interface\AddOns\MeterTweaks\metertweaks.tga
 ## SavedVariables: MeterTweaksDB
 ## X-Wago-ID: 56ndLmG9
 ## X-Curse-Project-ID: 1532447
