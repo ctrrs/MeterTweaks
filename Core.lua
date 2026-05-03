@@ -1,28 +1,55 @@
 local addonName, ns = ...
-local MeterTweaks = LibStub("AceAddon-3.0"):NewAddon("MeterTweaks", "AceEvent-3.0", "AceConsole-3.0")
+-- Not mixing in "AceEvent-3.0": its global frame "AceEvent30Frame" gets
+-- attributed to whichever addon loads it first, so every other AceEvent
+-- consumer's dispatch shows up under that addon in the profiler. Use a
+-- private CreateFrame shim below to keep self:RegisterEvent working without
+-- touching the global frame.
+local MeterTweaks = LibStub("AceAddon-3.0"):NewAddon("MeterTweaks", "AceConsole-3.0")
+
+-- Private event-frame shim. Drop-in for the AceEvent mixin we removed above.
+do
+    local eventFrame = CreateFrame("Frame")
+    local handlers = {}
+
+    function MeterTweaks:RegisterEvent(event, handlerName)
+        eventFrame:RegisterEvent(event)
+        handlers[event] = handlerName or event
+    end
+
+    function MeterTweaks:UnregisterEvent(event)
+        eventFrame:UnregisterEvent(event)
+        handlers[event] = nil
+    end
+
+    eventFrame:SetScript("OnEvent", function(_, event, ...)
+        local h = handlers[event]
+        if h and MeterTweaks[h] then MeterTweaks[h](MeterTweaks, event, ...) end
+    end)
+end
 
 local MAX_WINDOWS = 3
 local LSM = LibStub("LibSharedMedia-3.0")
 
 local defaults = {
     profile = {
-        disableClamp = false,
-        hideHeader = false,
-        headerGap = 0,
+        disableClamp = true,
+        hideHeader = true,
+        headerGap = 5,
         headerBgEnable = false,
         headerBgStyle = "Solid",
-        headerBgColor = {r=0, g=0, b=0, a=0.8},
+        headerBgColor = {r=0, g=0, b=0, a=1},
         headerBgX = 0, headerBgY = 0,
         windowBorderEnable = false,
-        windowBorderStyle = "None",
-        windowBorderSize = 16,
-        windowBorderOffsetX = 0,
-        windowBorderOffsetY = 0,
-        windowBorderX = 0, windowBorderY = 0,
+        windowBorderStyle = "Ayije_Thin",
+        windowBorderSize = 14,
+        windowBorderOffsetX = 6,
+        windowBorderOffsetY = 7,
+        windowBorderX = -1,
+        windowBorderY = 1,
         windowBorderColor = {r=1, g=1, b=1, a=1},
         windowBgEnable = false,
-        windowBgStyle = "Solid",
-        windowBgColor = {r=0, g=0, b=0, a=0.8},
+        windowBgStyle = "Blizzard Dialog Background",
+        windowBgColor = {r=0, g=0, b=0, a=0.46},
         windowBgOffsetX = 0,
         windowBgOffsetY = 0,
         windowBgX = 0, windowBgY = 0,
@@ -33,6 +60,33 @@ local defaults = {
                 titleX = 0, titleY = 0, titleOutline = "NONE", titleShadow = false,
                 hideLocalPlayer = false, hideScrollBar = false, specIconScale = 1.0,
                 hideTimer = false, timerSize = 12, timerColor = {r=1, g=1, b=1, a=1},
+                timerOutline = "NONE", timerShadow = false,
+                timerAnchor = "LEFT", timerX = 10, timerY = 0,
+            },
+            [1] = {
+                width = 300, height = 236, offsetX = 0, offsetY = 0,
+                titleSize = 22, titleColor = {r=1, g=0.33, b=0.1},
+                titleX = -136, titleY = 2, titleOutline = "OUTLINE", titleShadow = false,
+                hideLocalPlayer = true, hideScrollBar = true, specIconScale = 1.05,
+                hideTimer = true, timerSize = 18, timerColor = {r=0, g=0.79, b=0.03},
+                timerOutline = "OUTLINE", timerShadow = false,
+                timerAnchor = "LEFT", timerX = 10, timerY = 0,
+            },
+            [2] = {
+                width = 300, height = 116, offsetX = 0, offsetY = 243,
+                titleSize = 22, titleColor = {r=0, g=1, b=0.16},
+                titleX = -136, titleY = 2, titleOutline = "OUTLINE", titleShadow = false,
+                hideLocalPlayer = true, hideScrollBar = true, specIconScale = 1.05,
+                hideTimer = true, timerSize = 22, timerColor = {r=0, g=0.79, b=0.03},
+                timerOutline = "OUTLINE", timerShadow = false,
+                timerAnchor = "LEFT", timerX = 210, timerY = 28,
+            },
+            [3] = {
+                width = 221, height = 300, offsetX = -1352, offsetY = -212,
+                titleSize = 18, titleColor = {r=1, g=0.2, b=0.58},
+                titleX = -100, titleY = 0, titleOutline = "OUTLINE", titleShadow = false,
+                hideLocalPlayer = true, hideScrollBar = true, specIconScale = 1.0,
+                hideTimer = true, timerSize = 12, timerColor = {r=1, g=1, b=1, a=1},
                 timerOutline = "NONE", timerShadow = false,
                 timerAnchor = "LEFT", timerX = 10, timerY = 0,
             }
@@ -545,6 +599,18 @@ local options = {
                 windowBgY = {
                     type = 'range', name = "Y Offset", min = -200, max = 200, step = 1, order = 47,
                     disabled = function() return not MeterTweaks.db.profile.windowBgEnable end,
+                },
+                resetHeader = { type = "header", name = "Danger Zone", order = 100 },
+                reset = {
+                    type = 'execute',
+                    name = "Reset to Defaults",
+                    desc = "Revert all settings to the factory defaults.",
+                    order = 101,
+                    func = function()
+                        MeterTweaks.db:ResetProfile()
+                        MeterTweaks:ApplyAll()
+                    end,
+                    confirm = true,
                 },
             },
         },
