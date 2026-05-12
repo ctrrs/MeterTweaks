@@ -62,6 +62,8 @@ local defaults = {
                 hideTimer = false, timerSize = 12, timerColor = {r=1, g=1, b=1, a=1},
                 timerOutline = "NONE", timerShadow = false,
                 timerAnchor = "LEFT", timerX = 10, timerY = 0,
+                dynamicHeight = false, heightRaid = 300, heightDungeon = 300, heightWorld = 300,
+                snapToPrevious = false, snapGap = 4,
             },
             [1] = {
                 width = 300, height = 236, offsetX = 0, offsetY = 0,
@@ -95,6 +97,7 @@ local defaults = {
 }
 
 local isApplying = false
+local previewZone = nil  -- "raid", "party", "none", or nil (use actual zone)
 
 -- Función para identificar de forma 100% precisa el número de ventana
 local function GetWindowIndex(w)
@@ -116,6 +119,25 @@ local function GetWindowIndex(w)
     end
     
     return 1
+end
+
+local function GetEffectiveHeight(idx)
+    local db = MeterTweaks.db.profile.windows[idx]
+    if db.dynamicHeight then
+        local instanceType = previewZone or select(2, IsInInstance())
+        if instanceType == "raid" then return db.heightRaid or db.height end
+        if instanceType == "party" then return db.heightDungeon or db.height end
+        return db.heightWorld or db.height
+    end
+    return db.height
+end
+
+local function GetEffectiveOffsetY(idx)
+    local db = MeterTweaks.db.profile.windows[idx]
+    if db.snapToPrevious and idx > 1 then
+        return GetEffectiveOffsetY(idx - 1) + GetEffectiveHeight(idx - 1) + (db.snapGap or 4)
+    end
+    return db.offsetY
 end
 
 -- Función maestra de posicionamiento
@@ -184,9 +206,11 @@ function MeterTweaks:ApplyToWindow(window)
     end
 
     -- 3. Dimensions & Pos
+    local effectiveHeight = GetEffectiveHeight(idx)
+    local effectiveOffsetY = GetEffectiveOffsetY(idx)
     if window:GetWidth() ~= db.width then window:SetWidth(db.width) end
-    if window:GetHeight() ~= db.height then window:SetHeight(db.height) end
-    ApplyPosition(window, db.offsetX, db.offsetY)
+    if window:GetHeight() ~= effectiveHeight then window:SetHeight(effectiveHeight) end
+    ApplyPosition(window, db.offsetX, effectiveOffsetY)
 
     -- 4. Ajustar distancia del Header a las barras
     if window.Header and window.MinimizeContainer then
@@ -600,6 +624,24 @@ local options = {
                     type = 'range', name = "Y Offset", min = -200, max = 200, step = 1, order = 47,
                     disabled = function() return not MeterTweaks.db.profile.windowBgEnable end,
                 },
+                previewHeader = { type = "header", name = "Dynamic Height Preview", order = 90 },
+                previewDesc = { type = "description", name = "Temporarily simulate a zone type to preview dynamic height values. Resets on zone change or reload.", order = 91 },
+                previewRaid = {
+                    type = 'execute', name = "Raid", order = 92, width = 0.7,
+                    func = function() previewZone = "raid"; MeterTweaks:ApplyAll() end,
+                },
+                previewDungeon = {
+                    type = 'execute', name = "Dungeon / M+", order = 93, width = 0.9,
+                    func = function() previewZone = "party"; MeterTweaks:ApplyAll() end,
+                },
+                previewWorld = {
+                    type = 'execute', name = "Open World", order = 94, width = 0.8,
+                    func = function() previewZone = "none"; MeterTweaks:ApplyAll() end,
+                },
+                previewReset = {
+                    type = 'execute', name = "Use Actual Zone", order = 95, width = 1.0,
+                    func = function() previewZone = nil; MeterTweaks:ApplyAll() end,
+                },
                 resetHeader = { type = "header", name = "Danger Zone", order = 100 },
                 reset = {
                     type = 'execute',
@@ -631,9 +673,44 @@ for i = 1, MAX_WINDOWS do
                 type = 'group', name = "Layout & Sizing", order = 1,
                 args = {
                     width = { type = 'range', name = "Width", min = 100, max = 1000, step = 1, order = 1 },
-                    height = { type = 'range', name = "Height", min = 100, max = 1000, step = 1, order = 2 },
+                    height = {
+                        type = 'range', name = "Height", min = 50, max = 1000, step = 1, order = 2,
+                        disabled = function() return MeterTweaks.db.profile.windows[i].dynamicHeight end,
+                    },
                     offsetX = { type = 'range', name = "X Offset", min = -2500, max = 500, step = 1, order = 3 },
-                    offsetY = { type = 'range', name = "Y Offset", min = -500, max = 2000, step = 1, order = 4 },
+                    offsetY = {
+                        type = 'range', name = "Y Offset", min = -500, max = 2000, step = 1, order = 4,
+                        disabled = function() return i > 1 and MeterTweaks.db.profile.windows[i].snapToPrevious end,
+                    },
+                    dynamicHeightHeader = { type = "header", name = "Dynamic Height", order = 10 },
+                    dynamicHeight = { type = 'toggle', name = "Enable Dynamic Height", desc = "Override height based on current zone type.", order = 11, width = "full" },
+                    heightRaid = {
+                        type = 'range', name = "Height (Raid)", min = 50, max = 1000, step = 1, order = 12,
+                        disabled = function() return not MeterTweaks.db.profile.windows[i].dynamicHeight end,
+                    },
+                    heightDungeon = {
+                        type = 'range', name = "Height (Dungeon / M+)", min = 50, max = 1000, step = 1, order = 13,
+                        disabled = function() return not MeterTweaks.db.profile.windows[i].dynamicHeight end,
+                    },
+                    heightWorld = {
+                        type = 'range', name = "Height (Open World)", min = 50, max = 1000, step = 1, order = 14,
+                        disabled = function() return not MeterTweaks.db.profile.windows[i].dynamicHeight end,
+                    },
+                    snapHeader = {
+                        type = "header", name = "Snap Anchor", order = 20,
+                        hidden = function() return i == 1 end,
+                    },
+                    snapToPrevious = {
+                        type = 'toggle', name = "Snap to Window Below",
+                        desc = "Pins this window's bottom edge to the top of the previous window, following its height automatically.",
+                        order = 21, width = "full",
+                        hidden = function() return i == 1 end,
+                    },
+                    snapGap = {
+                        type = 'range', name = "Snap Gap", desc = "Extra spacing between this window and the one below it.", min = -100, max = 100, step = 1, order = 22,
+                        hidden = function() return i == 1 end,
+                        disabled = function() return not MeterTweaks.db.profile.windows[i].snapToPrevious end,
+                    },
                 },
             },
             title = {
@@ -765,6 +842,7 @@ function MeterTweaks:OnEnable()
 end
 
 function MeterTweaks:PLAYER_ENTERING_WORLD()
+    previewZone = nil
     self:ApplyAll()
 end
 
