@@ -53,6 +53,8 @@ local defaults = {
         windowBgOffsetX = 0,
         windowBgOffsetY = 0,
         windowBgX = 0, windowBgY = 0,
+        bigwigsAnchorWindow = 0,
+        bigwigsAnchorGap = 4,
         windows = {
             ['*'] = {
                 width = 240, height = 300, offsetX = 0, offsetY = 0,
@@ -99,6 +101,12 @@ local defaults = {
 local isApplying = false
 local previewZone = nil  -- "raid", "party", "none", or nil (use actual zone)
 
+-- Named anchor frame BigWigs can reference as its custom anchor point.
+-- User sets BigWigs Bars > Custom Anchor = "MeterTweaksBWAnchor", coords 0,0.
+-- We just move this frame; BigWigs follows without any hook fighting.
+local mtBWAnchor = CreateFrame("Frame", "MeterTweaksBWAnchor", UIParent)
+mtBWAnchor:SetSize(1, 1)
+
 -- Función para identificar de forma 100% precisa el número de ventana
 local function GetWindowIndex(w)
     if not w then return 1 end
@@ -138,6 +146,18 @@ local function GetEffectiveOffsetY(idx)
         return GetEffectiveOffsetY(idx - 1) + GetEffectiveHeight(idx - 1) + (db.snapGap or 4)
     end
     return db.offsetY
+end
+
+local function ApplyBigWigsAnchor()
+    local genDb = MeterTweaks.db.profile
+    local winIdx = genDb.bigwigsAnchorWindow
+    if not winIdx or winIdx == 0 then return end
+
+    local winDb = genDb.windows[winIdx]
+    local top = GetEffectiveOffsetY(winIdx) + GetEffectiveHeight(winIdx) + (genDb.bigwigsAnchorGap or 4)
+    mtBWAnchor:SetWidth(winDb.width)
+    mtBWAnchor:ClearAllPoints()
+    mtBWAnchor:SetPoint("BOTTOMRIGHT", UIParent, "BOTTOMRIGHT", winDb.offsetX, top)
 end
 
 -- Función maestra de posicionamiento
@@ -499,6 +519,8 @@ function MeterTweaks:ApplyAll()
         if DamageMeterSessionWindow1 then self:ApplyToWindow(DamageMeterSessionWindow1) end
         if DamageMeterSessionWindow2 then self:ApplyToWindow(DamageMeterSessionWindow2) end
     end
+
+    ApplyBigWigsAnchor()
 end
 
 -- Constructor de opciones dinámico para AceConfig
@@ -623,6 +645,33 @@ local options = {
                 windowBgY = {
                     type = 'range', name = "Y Offset", min = -200, max = 200, step = 1, order = 47,
                     disabled = function() return not MeterTweaks.db.profile.windowBgEnable end,
+                },
+                bigwigsHeader = { type = "header", name = "BigWigs Anchor", order = 80 },
+                bigwigsAnchorDesc = {
+                    type = "description", order = 80.5,
+                    name = "Attach BigWigs bars to the top of a meter window so they reposition automatically when Dynamic Height or Snap changes the layout.\n\n"
+                        .. "|cffffd100Setup (one-time):|r\n"
+                        .. "1. Select a window below to enable the anchor frame.\n"
+                        .. "2. Open BigWigs \226\134\146 Bars \226\134\146 Exact Positioning.\n"
+                        .. "3. At the bottom, under |cffffd100Advanced: Custom Anchor Point|r, enter |cffffd100MeterTweaksBWAnchor|r.\n\n"
+                        .. "After that, the bars follow this window automatically — no further setup needed.",
+                },
+                bigwigsAnchorWindow = {
+                    type = 'select', name = "Track Window", order = 81, width = "double",
+                    desc = "MeterTweaksBWAnchor will follow the top edge of this window, accounting for Dynamic Height and Snap.",
+                    values = (function()
+                        local t = { [0] = "Disabled" }
+                        for i = 1, MAX_WINDOWS do t[i] = "Window " .. i end
+                        return t
+                    end)(),
+                    get = function() return MeterTweaks.db.profile.bigwigsAnchorWindow end,
+                    set = function(_, v) MeterTweaks.db.profile.bigwigsAnchorWindow = v; MeterTweaks:ApplyAll() end,
+                },
+                bigwigsAnchorGap = {
+                    type = 'range', name = "Gap", order = 82, min = -100, max = 100, step = 1,
+                    disabled = function() return MeterTweaks.db.profile.bigwigsAnchorWindow == 0 end,
+                    get = function() return MeterTweaks.db.profile.bigwigsAnchorGap end,
+                    set = function(_, v) MeterTweaks.db.profile.bigwigsAnchorGap = v; MeterTweaks:ApplyAll() end,
                 },
                 previewHeader = { type = "header", name = "Dynamic Height Preview", order = 90 },
                 previewDesc = { type = "description", name = "Temporarily simulate a zone type to preview dynamic height values. Resets on zone change or reload.", order = 91 },
@@ -820,25 +869,16 @@ end
 function MeterTweaks:OnEnable()
     self:RegisterEvent("PLAYER_ENTERING_WORLD")
     self:RegisterEvent("EDIT_MODE_LAYOUTS_UPDATED", "ApplyAll")
-    
+    self:RegisterEvent("ADDON_LOADED")
+
     if DamageMeterSessionWindowMixin and DamageMeterSessionWindowMixin.UpdateStyle then
-        hooksecurefunc(DamageMeterSessionWindowMixin, "UpdateStyle", function(window) 
+        hooksecurefunc(DamageMeterSessionWindowMixin, "UpdateStyle", function(window)
             self:ApplyToWindow(window)
         end)
     end
-    
-    local isLoaded = false
-    if C_AddOns and C_AddOns.IsAddOnLoaded then
-        isLoaded = C_AddOns.IsAddOnLoaded("Blizzard_DamageMeter")
-    elseif IsAddOnLoaded then
-        isLoaded = IsAddOnLoaded("Blizzard_DamageMeter")
-    end
-    
-    if isLoaded then
-        self:ApplyAll()
-    else
-        self:RegisterEvent("ADDON_LOADED")
-    end
+
+    local IsLoaded = (C_AddOns and C_AddOns.IsAddOnLoaded) or IsAddOnLoaded
+    if IsLoaded and IsLoaded("Blizzard_DamageMeter") then self:ApplyAll() end
 end
 
 function MeterTweaks:PLAYER_ENTERING_WORLD()
@@ -847,8 +887,10 @@ function MeterTweaks:PLAYER_ENTERING_WORLD()
 end
 
 function MeterTweaks:ADDON_LOADED(_, addon)
-    if addon == "Blizzard_DamageMeter" then 
+    if addon == "Blizzard_DamageMeter" then
         self:ApplyAll()
-        self:UnregisterEvent("ADDON_LOADED")
+    end
+    if addon == "BigWigs_Core" then
+        ApplyBigWigsAnchor()
     end
 end
